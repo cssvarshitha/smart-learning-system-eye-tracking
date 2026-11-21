@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · GazeLearn</title>
+  <meta name="theme-color" content="#0f6e66">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="auth">
+    <section class="auth-art">
+      <a class="brand" href="/" id="brand"></a>
+      <blockquote>“The system noticed I kept re-reading the same sentence, and helped before I gave up.”</blockquote>
+      <p class="small" style="opacity:.8">Real-time eye tracking · Word-level reading assistance · Insights for students, teachers and parents</p>
+    </section>
+    <section class="auth-form">
+      <div class="box">
+        <div class="tabs" style="margin-bottom:1.5rem">
+          <button type="button" data-mode="login">Log in</button>
+          <button type="button" data-mode="signup">Create account</button>
+        </div>
+        <h1 id="title" style="font-size:1.5rem"></h1>
+        <p class="muted" id="sub"></p>
+        <div class="roles" role="radiogroup" aria-label="I am a">
+          <button type="button" data-role="student" role="radio"></button>
+          <button type="button" data-role="teacher" role="radio"></button>
+          <button type="button" data-role="parent" role="radio"></button>
+        </div>
+        <form id="form" novalidate>
+          <div class="field signup-only"><label for="name">Full name</label><input id="name" name="name" autocomplete="name"></div>
+          <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+          <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required minlength="6"></div>
+          <div class="form-grid signup-only role-student">
+            <div class="field"><label for="grade">Grade / year <span class="muted">(optional)</span></label><input id="grade" name="grade" placeholder="e.g. Grade 8"></div>
+            <div class="field"><label for="classCode">Class code <span class="muted">(optional)</span></label><input id="classCode" name="classCode" placeholder="From your teacher" style="text-transform:uppercase"></div>
+          </div>
+          <div class="field signup-only role-parent"><label for="childCode">Child's link code <span class="muted">(optional)</span></label><input id="childCode" name="childCode" placeholder="e.g. STU-AB12CD" style="text-transform:uppercase"></div>
+          <p class="error" role="alert"></p>
+          <button class="btn primary lg" type="submit" style="width:100%" id="submit"></button>
+        </form>
+        <div class="demo-box login-only">
+          <b>Demo accounts</b> <span class="muted">(password <span class="mono">demo123</span>)</span>
+          <div class="row" style="margin-top:.5rem">
+            <button class="btn sm" data-demo="student@demo.com|student">Student</button>
+            <button class="btn sm" data-demo="teacher@demo.com|teacher">Teacher</button>
+            <button class="btn sm" data-demo="parent@demo.com|parent">Parent</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script type="module">
+    import { api, session, home, icon, LOGO, $, $$ } from '/js/api.js';
+    $('#brand').innerHTML = LOGO + 'GazeLearn';
+    const params = new URLSearchParams(location.search);
+    let mode = params.get('mode') === 'signup' ? 'signup' : 'login';
+    let role = ['student', 'teacher', 'parent'].includes(params.get('role')) ? params.get('role') : 'student';
+    const next = /^\/(?![/\\])/.test(params.get('next') || '') ? params.get('next') : null; // same-site paths only
+    const ROLES = { student: ['Student', 'cap'], teacher: ['Teacher', 'board'], parent: ['Parent', 'heart'] };
+    $$('.roles button').forEach((b) => (b.innerHTML = icon(ROLES[b.dataset.role][1]) + ROLES[b.dataset.role][0]));
+
+    if (session.token && session.user) location.replace(next || home(session.user.role));
+
+    function render() {
+      $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+      $$('.roles button').forEach((b) => { b.classList.toggle('on', b.dataset.role === role); b.setAttribute('aria-checked', b.dataset.role === role); });
+      $$('.signup-only').forEach((el) => el.classList.toggle('hidden', mode !== 'signup' || [...el.classList].some((c) => c.startsWith('role-') && c !== 'role-' + role)));
+      $$('.login-only').forEach((el) => el.classList.toggle('hidden', mode !== 'login'));
+      const r = ROLES[role][0].toLowerCase();
+      $('#title').textContent = mode === 'login' ? 'Welcome back' : `Create your ${r} account`;
+      $('#sub').textContent = mode === 'login' ? 'Choose your role and sign in to your dashboard.' : {
+        student: 'Read with real-time eye-tracking support and see your progress.',
+        teacher: 'Create classes, assign reading and monitor how your students read.',
+        parent: "Follow your child's reading progress and focus.",
+      }[role];
+      $('#submit').textContent = mode === 'login' ? `Log in as ${r}` : 'Create account';
+      $('#password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+      $('.error').textContent = '';
+    }
+    $$('.tabs button').forEach((b) => (b.onclick = () => { mode = b.dataset.mode; render(); }));
+    $$('.roles button').forEach((b) => (b.onclick = () => { role = b.dataset.role; render(); }));
+    $$('[data-demo]').forEach((b) => (b.onclick = () => {
+      const [email, r] = b.dataset.demo.split('|');
+      role = r; render();
+      $('#email').value = email; $('#password').value = 'demo123';
+      $('#form').requestSubmit();
+    }));
+
+    $('#form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      const err = $('.error'), btn = $('#submit');
+      err.textContent = '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) return (err.textContent = 'Enter a valid email address.');
+      if ((f.password || '').length < 6) return (err.textContent = 'Password must be at least 6 characters.');
+      if (mode === 'signup' && (f.name || '').trim().length < 2) return (err.textContent = 'Enter your full name.');
+      btn.disabled = true;
+      try {
+        const body = mode === 'login' ? { email: f.email, password: f.password, role } : { ...f, role };
+        const res = await api('/api/auth/' + mode, { method: 'POST', body });
+        session.set(res.token, res.user);
+        location.href = next || home(res.user.role);
+      } catch (ex) { err.textContent = ex.message; }
+      finally { btn.disabled = false; }
+    });
+    render();
+  </script>
+</body>
+</html>

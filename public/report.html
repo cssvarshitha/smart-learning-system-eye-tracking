@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session report · GazeLearn</title>
+  <meta name="theme-color" content="#0f6e66">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/vendor/chartjs/chart.umd.js"></script>
+  <style>
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+    .heat { font-family: var(--read-font); font-size: 1.15rem; line-height: 2.1; max-height: 520px; overflow-y: auto; padding-right: .5rem; }
+    .heat span { border-radius: 4px; padding: 1px 2px; }
+    .heat .h1 { background: #cde2fb; } .heat .h2 { background: #9ec5f4; } .heat .h3 { background: #6da7ec; }
+    .heat .h4 { background: #3987e5; color: #fff; } .heat .h5 { background: #1c5cab; color: #fff; }
+    .heat .rv { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: #eb6834; }
+    .heat .now { outline: 3px solid var(--accent); outline-offset: 1px; }
+    .scale { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--muted); }
+    .scale i { width: 26px; height: 12px; border-radius: 3px; display: inline-block; }
+    .timeline { display: flex; height: 16px; border-radius: 4px; overflow: hidden; gap: 1px; background: var(--surface); margin-top: .5rem; }
+    .timeline span { background: var(--st); }
+    .split { grid-template-columns: 2fr 1fr; }
+    @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"><div class="empty">Loading report…</div></div>
+  <script type="module">
+    import { api, requireUser, home, esc, fmt, icon, stateTag, STATE_LABEL, $, $$ } from '/js/api.js';
+    import { stateBars, stat, STATE_ORDER } from '/js/charts.js';
+    const user = requireUser();
+    const id = new URLSearchParams(location.search).get('id');
+    const STATES = ['focused', 'skimming', 'struggling', 'overloaded', 'zoning_out']; // index order used in traces
+    const app = $('#app');
+    const PAUSED = { left_page: 'left the reading page (other tab or app)', exit_fullscreen: 'left full screen', no_face: 'away from the camera', not_reading: 'stopped reading', idle: 'stopped moving the pointer', silent: 'stopped reading aloud' };
+    try {
+      const s = await api('/api/sessions/' + encodeURIComponent(id));
+      const d = s.detail || {}, tokens = d.tokens || [], dwell = d.dwell || [], visits = d.visits || [], trace = d.trace || [], events = d.events || [];
+      document.title = `${s.title} - report · GazeLearn`;
+      // 5 quantile bins over words that were looked at (sequential single-hue ramp).
+      const looked = dwell.filter((x) => x > 0).sort((a, b) => a - b);
+      const q = [0.2, 0.4, 0.6, 0.8].map((p) => looked[Math.floor(p * (looked.length - 1))] || 0);
+      const bin = (x) => (!x ? 0 : 1 + q.filter((t) => x > t).length);
+      const back = user.role === 'student' ? '/student' : user.role === 'teacher' ? `/teacher#student/${s.student_id}` : `/parent#child/${s.student_id}`;
+      const evText = (e) => ({
+        difficult_word: e.hesitation ? `Paused ${fmt.dur(e.ms / 1000)} before <b>${esc(e.text)}</b> while reading aloud - help offered`
+          : `${e.ms ? `Stayed ${fmt.dur(e.ms / 1000)} on` : 'Long pause on'} <b>${esc(e.text)}</b> - word help offered`,
+        repeat: `Repeated or restarted at <b>${esc(e.text)}</b> while reading aloud`,
+        reread: `Re-read a sentence several times (words ${e.from + 1}-${e.to + 1})`,
+        focus_lost: 'Looked away from the text',
+        focus_back: 'Returned to the text',
+        violation: `<b style="color:var(--bad)">Session paused</b> - ${PAUSED[e.kind] || esc(e.kind)} (${fmt.dur(e.durS)})`,
+        state: `Reading state: ${STATE_LABEL[e.state] || esc(e.state)}`,
+      })[e.type] || esc(e.type);
+
+      app.innerHTML = `
+        <div class="page-head"><div><a href="${back}" class="small">${icon('back').replace('<svg', '<svg style="width:14px;vertical-align:-2px"')} Back</a>
+          <h1 style="margin-top:.4rem">${esc(s.title)}</h1>
+          <p>${esc(s.student)} · ${fmt.dateTime(s.started_at)} · ${fmt.dur(s.duration_s)} · ${{ gaze: 'eye tracking', voice: 'read aloud' }[s.mode] || 'pointer mode'}${s.calib_error ? ` (calibration ±${Math.round(s.calib_error)}px)` : ''}${d.threshold ? ` · struggle threshold ${d.threshold} s` : ''}</p></div>
+          ${user.role === 'student' && s.material_id ? `<a class="btn primary" href="/reader?m=${s.material_id}">${icon('play')} Read again</a>` : ''}</div>
+        <div class="grid g4">
+          ${stat('Speed', Math.round(s.wpm || 0), 'wpm')}${stat('Focus', Math.round(s.focus || 0), '%')}
+          ${stat('Re-reading', Math.round((s.regression_rate || 0) * 100), '%', `<span class="muted small">${s.regressions || 0} backward jumps</span>`)}
+          ${stat('Struggle score', Math.round(s.struggle || 0), '/100')}
+          ${stat('Words read', s.words_read || 0, `/ ${s.words_total || 0}`)}${stat('Fixations', s.fixations || 0, '', `<span class="muted small">avg ${Math.round(s.avg_fix_ms || 0)} ms</span>`)}
+          ${stat('Quiz', s.quiz_score == null ? '-' : Math.round(s.quiz_score), s.quiz_score == null ? '' : '%')}${d.voice ? stat('Words correct / min', d.voice.wcpm, '', `<span class="muted small">read aloud · ${d.voice.accuracy}% clearly, ${d.voice.unclear} unclear, ${d.voice.skipped} skipped</span>`) : ''}${d.integrity ? stat('Interruptions', d.integrity.count, '', `<span class="muted small">${d.integrity.count ? `paused ${fmt.dur(d.integrity.pausedS)} in total` : 'stayed focused all session'}</span>`) : ''}${stat('Help prompts', events.filter((e) => ['difficult_word', 'reread'].includes(e.type)).length)}
+        </div>
+        <div class="card" style="margin-top:1rem"><div class="card-head"><h3>Reading path</h3><span class="muted small">word position over time - dips are re-reading, flat parts are long pauses</span></div>
+          <div class="chart tall"><canvas id="path" role="img" aria-label="Word position over time"></canvas></div>
+          <div class="timeline" id="tl" aria-hidden="true"></div>
+          <div class="legend">${STATE_ORDER.map((k) => `<span class="st-${k}">${stateTag(k)}</span>`).join('')}</div></div>
+        <div class="grid split" style="margin-top:1rem">
+          <div class="card"><div class="card-head"><h3>Attention heatmap</h3>
+            <div class="row"><button class="btn sm" id="replay">${icon('play')} Replay reading</button><select id="speed" class="btn sm" style="width:auto"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select></div></div>
+            <div class="scale">Less time <i style="background:#cde2fb"></i><i style="background:#9ec5f4"></i><i style="background:#6da7ec"></i><i style="background:#3987e5"></i><i style="background:#1c5cab"></i> More time
+              <span style="margin-left:1rem;text-decoration:underline;text-decoration-color:#eb6834;text-decoration-thickness:2px">re-read</span></div>
+            <div class="heat" id="heat" style="margin-top:.75rem"></div></div>
+          <div class="stack">
+            <div class="card"><h3>Reading behaviour</h3>${stateBars(s.states || {})}</div>
+            ${d.voice ? `<div class="card"><h3>Reading aloud</h3>
+              <p class="small">${d.voice.hesitations ?? 0} hesitation${d.voice.hesitations === 1 ? '' : 's'} longer than the threshold · ${d.voice.repeats ?? 0} repetition${d.voice.repeats === 1 ? '' : 's'} or false start${d.voice.repeats === 1 ? '' : 's'} · ${d.voice.unclear} unclear · ${d.voice.skipped} skipped</p>
+              ${d.voice.fluency ? `<p class="small"><span class="badge ${d.voice.fluency.level === 'below' ? 'warn' : 'ok'}">${d.voice.fluency.level}</span> ${d.voice.wcpm} words correct per minute vs. about ${d.voice.fluency.target} for grade ${d.voice.fluency.grade} (end-of-year median, Hasbrouck &amp; Tindal)</p>` : ''}
+              ${d.voice.unclearWords?.length ? `<p class="small" style="margin-bottom:.3rem">Unclear when read aloud:</p><div class="chips">${d.voice.unclearWords.map((w) => `<span class="chip">${esc(w)}</span>`).join('')}</div>` : ''}</div>` : ''}
+            <div class="card"><h3>Difficult words</h3>${s.difficult.length ? `<div class="chips">${s.difficult.map((w) => `<span class="chip" title="${Math.round(w.dwell)} ms, ${w.visits} visits">${esc(w.word)}</span>`).join('')}</div>` : '<p class="muted">None detected.</p>'}</div>
+            <div class="card"><h3>Events</h3>${events.filter((e) => e.type !== 'state').length ? `<div class="list" style="max-height:300px;overflow:auto">${events.filter((e) => e.type !== 'state').map((e) => `<div class="item" style="padding:.5rem 0"><span class="badge mono">${fmt.dur(e.t / 1000)}</span><p style="color:var(--ink-2)">${evText(e)}</p></div>`).join('')}</div>` : '<p class="muted">No struggle or focus events.</p>'}</div>
+          </div>
+        </div>`;
+
+      // heatmap of the original text
+      const heat = $('#heat');
+      const frag = document.createDocumentFragment();
+      tokens.forEach((t, i) => {
+        const sp = document.createElement('span');
+        const b = bin(dwell[i]);
+        sp.textContent = t;
+        if (b) sp.className = 'h' + b;
+        if (visits[i] >= 2) sp.classList.add('rv');
+        if (dwell[i]) sp.title = `${dwell[i]} ms · ${visits[i] || 0} visit(s)`;
+        frag.append(sp, ' ');
+      });
+      heat.append(frag);
+      if (!tokens.length) heat.innerHTML = '<p class="muted">No word-level data for this session.</p>';
+      const spans = $$('#heat > span');
+
+      // reading-path chart (one measure, one axis) + state timeline strip
+      const pts = trace.filter((p) => p[1] >= 0).map((p) => ({ x: Math.round(p[0] / 100) / 10, y: p[1] + 1 }));
+      Object.assign(Chart.defaults, { color: '#52606d' });
+      Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+      new Chart($('#path'), {
+        type: 'line',
+        data: { datasets: [{ label: 'Word', data: pts, borderColor: '#0f6e66', borderWidth: 2, pointRadius: 0, tension: 0, spanGaps: false }] },
+        options: {
+          maintainAspectRatio: false, parsing: false, interaction: { mode: 'nearest', axis: 'x', intersect: false },
+          plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { title: (c) => `${c[0].parsed.x}s`, label: (c) => `word ${c.parsed.y}: “${tokens[c.parsed.y - 1] ?? ''}”` } } },
+          scales: { x: { type: 'linear', title: { display: true, text: 'seconds' }, grid: { display: false } }, y: { title: { display: true, text: 'word #' }, beginAtZero: true, grid: { color: '#edf0f3' }, border: { display: false } } },
+        },
+      });
+      const step = Math.max(1, Math.floor(trace.length / 300));
+      $('#tl').innerHTML = trace.filter((_, i) => i % step === 0).map((p) => `<span class="st-${STATES[p[2]] || 'focused'}" style="flex:1" title="${STATE_LABEL[STATES[p[2]]] || ''}"></span>`).join('');
+
+      // replay: animate the highlight along the recorded trace
+      let timer = null;
+      $('#replay').onclick = () => {
+        if (timer) { clearInterval(timer); timer = null; spans.forEach((x) => x.classList.remove('now')); $('#replay').innerHTML = icon('play') + ' Replay reading'; return; }
+        let k = 0, prev = null;
+        $('#replay').innerHTML = icon('x') + ' Stop';
+        timer = setInterval(() => {
+          if (k >= trace.length) { $('#replay').click(); return; }
+          const w = trace[k++][1];
+          prev?.classList.remove('now');
+          if (w >= 0 && spans[w]) { prev = spans[w]; prev.classList.add('now'); prev.scrollIntoView({ block: 'nearest' }); }
+        }, 250 / Number($('#speed').value));
+      };
+    } catch (e) {
+      app.innerHTML = `<div class="card empty">${icon('alert')}<p>${esc(e.message)}</p><a class="btn" href="${home(user.role)}">Back to dashboard</a></div>`;
+    }
+  </script>
+</body>
+</html>

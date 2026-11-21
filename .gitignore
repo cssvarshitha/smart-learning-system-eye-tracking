@@ -1,0 +1,7 @@
+node_modules/
+data/
+.env
+certs/
+tests/e2e-shots/
+desktop/node_modules/
+desktop/dist/

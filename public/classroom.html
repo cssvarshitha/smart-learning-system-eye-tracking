@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Online class · GazeLearn</title>
+  <meta name="theme-color" content="#0f6e66">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .room { display: grid; grid-template-columns: 1fr 360px; gap: 1rem; padding: 1rem; min-height: calc(100vh - 64px); align-items: start; }
+    .main { display: flex; flex-direction: column; gap: 1rem; }
+    .video { background: #0e1726; border-radius: var(--radius); overflow: hidden; position: relative; height: 56vh; min-height: 320px; }
+    .video iframe { width: 100%; height: 100%; border: 0; }
+    .video .ext { position: absolute; inset: 0; display: grid; place-items: center; color: #e5e7eb; text-align: center; padding: 2rem; }
+    .video .ext p { color: #cbd5e1; max-width: 46ch; margin: .5rem auto 1rem; }
+    .panel { display: flex; flex-direction: column; gap: 1rem; }
+    .bar { display: flex; align-items: center; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); background: var(--surface); min-height: 64px; flex-wrap: wrap; }
+    .live-row { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; padding: .6rem 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+    .live-row:last-child { border-bottom: 0; }
+    .phase { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+    .phase .big { font-size: 1.15rem; font-weight: 700; }
+    .msg { border-left: 4px solid var(--brand); background: var(--surface-2); padding: .7rem .9rem; border-radius: 10px; }
+    .att td, .att th { padding: .35rem .4rem; }
+    @media (max-width: 900px) { .room { grid-template-columns: 1fr; } .video { height: 50vh; } }
+  </style>
+</head>
+<body>
+  <div id="app"><div class="empty">Loading class…</div></div>
+  <script type="module">
+    // Online class. The teacher runs the lesson and controls the class: lesson / reading time, a paragraph
+    // highlighted for everyone and messages; students follow it on this page and in the reader (class mode).
+    import { api, session, requireUser, home, esc, fmt, icon, stateTag, modal, toast, LOGO, $, $$ } from '/js/api.js';
+    import { tokenize } from '/js/gaze/engine.js';
+    const user = requireUser('teacher', 'student');
+    const teacher = user.role === 'teacher';
+    const id = new URLSearchParams(location.search).get('id');
+    const PAUSED = { left_page: 'left the reading page', exit_fullscreen: 'left full screen', no_face: 'away from the camera', not_reading: 'stopped reading', idle: 'not moving the pointer', silent: 'stopped reading aloud' };
+    try {
+      const m = await api('/api/meetings/' + encodeURIComponent(id));
+      document.title = `${m.title} · GazeLearn`;
+      const jitsi = /\/\/[^/]*jit\.si\/|\/\/[^/]*jitsi/i.test(m.url) || m.embed;
+      const name = encodeURIComponent(JSON.stringify(user.name));
+      const callUrl = jitsi ? `${m.url}#userInfo.displayName=${name}&config.prejoinPageEnabled=false&config.startWithVideoMuted=${user.role === 'student'}` : m.url;
+      // the class video opens in its own window placed beside this one (free Jitsi rooms embedded in a page end after 5 minutes)
+      const openVideo = () => {
+        const w = Math.round(screen.availWidth * 0.45);
+        const win = window.open(callUrl, 'gazelearn-class-video', `popup,width=${w},height=${screen.availHeight},left=${screen.availWidth - w},top=0`);
+        if (!win) location.href = callUrl;
+      };
+      // reading activity paragraphs (word ranges match the reader's word numbering) - text readings only
+      const mat = m.material_id ? await api('/api/materials/' + m.material_id).catch(() => null) : null;
+      const paras = [];
+      if (mat?.kind === 'text') { let i = 0; for (const p of tokenize(mat.content)) { paras.push({ from: i, to: i + p.length - 1, text: p.slice(0, 8).join(' ') }); i += p.length; } }
+      const readerUrl = m.material_id ? `/reader?m=${m.material_id}&meeting=${m.id}` : null;
+
+      $('#app').innerHTML = `
+        <div class="bar"><a class="brand" href="${home(user.role)}">${LOGO}</a><div class="grow"><b>${esc(m.title)}</b><div class="muted small">${esc(m.class_name)} · ${esc(m.teacher)} · ${fmt.dateTime(m.starts_at)} (${m.duration_min} min)</div></div>
+          <button class="btn sm" id="openVideo">${icon('video')} Open class video</button><a class="btn sm" href="${home(user.role)}">Leave</a></div>
+        <div class="room">
+          <div class="main">
+            <div class="video">${m.embed ? `<iframe src="${esc(callUrl)}" allow="camera; microphone; fullscreen; display-capture; autoplay; clipboard-write" title="Video class"></iframe>`
+              : `<div class="ext"><div>${icon('video').replace('<svg', '<svg style="width:48px;height:48px"')}<h2>Class video</h2>
+                <p>The video call opens in its own window beside this page${jitsi ? ' (free Jitsi rooms shown inside a page are cut off after 5 minutes)' : ''}. Keep both open.</p>
+                <button class="btn primary" id="openVideo2">${icon('video')} Open class video</button>
+                ${teacher ? '' : '<p class="small" style="margin-top:1rem">Using eye tracking? Turn your camera <b>off</b> in the call so the eye tracker can use it - you still see and hear the class.</p>'}</div></div>`}</div>
+            ${teacher ? `<div class="card" id="controls"></div>` : `<div class="card" id="reading"></div>`}
+          </div>
+          <aside class="panel">
+            <div id="msgBox"></div>
+            ${teacher ? `<div class="card"><div class="card-head"><h3>${icon('live').replace('<svg', '<svg style="width:18px;vertical-align:-3px;color:var(--bad)"')} Live reading</h3><span class="muted small" id="cnt"></span></div><div id="live"><p class="muted small">Connecting…</p></div></div>
+              <div class="card"><div class="card-head"><h3>${icon('users').replace('<svg', '<svg style="width:18px;vertical-align:-3px"')} Attendance</h3><button class="btn sm" id="reportBtn">After-class report</button></div><div id="att"><p class="muted small">Loading…</p></div></div>`
+              : `<div class="card"><h3>How this class works</h3><p class="small muted" style="margin:0">During the <b>lesson</b> you can watch the video freely. When your teacher starts <b>reading time</b>, read the passage here in GazeLearn - your teacher sees your progress and focus live, never your camera.</p></div>`}
+          </aside>
+        </div>`;
+      $$('#openVideo, #openVideo2').forEach((b) => (b.onclick = openVideo));
+
+      let state = m;
+      const showMessage = (st) => { $('#msgBox').innerHTML = st.message ? `<div class="msg"><b>${icon('message').replace('<svg', '<svg style="width:16px;vertical-align:-3px"')} ${teacher ? 'Your message' : 'Message from your teacher'}</b><p style="margin:.3rem 0 0">${esc(st.message.text)}</p><span class="muted small">${fmt.ago(st.message.at)}</span></div>` : ''; };
+
+      if (!teacher) {
+        // student: heartbeat (attendance) + follow the teacher's reading time and messages
+        const render = (st) => {
+          const reading = st.phase === 'reading';
+          $('#reading').innerHTML = `<div class="phase"><span class="badge ${reading ? 'bad' : ''}">${reading ? 'READING TIME' : 'LESSON'}</span><span class="big">${reading ? 'Reading time - start reading now' : 'Listen to your teacher'}</span></div>
+            ${m.material_id ? `<p style="margin:.6rem 0"><b>${esc(m.material_title)}</b></p>
+              <p class="muted small">${reading ? 'Open the reading here; your teacher sees your progress. Focus rules are on during reading time.' : 'Reading starts when your teacher says. You can open it early.'}</p>
+              <a class="btn ${reading ? 'primary' : ''}" href="${readerUrl}">${icon('eye')} ${reading ? 'Start reading' : 'Open the reading'}</a>` : '<p class="muted small">No reading activity in this class.</p>'}`;
+          showMessage(st);
+        };
+        const beat = async () => { try { const st = await api(`/api/meetings/${m.id}/presence`, { method: 'POST', body: {} }); if (st.phase !== state.phase && st.phase === 'reading') toast('Reading time has started.'); state = st; render(st); } catch { /* offline: try again */ } };
+        render(state); beat();
+        setInterval(beat, 4000);
+      } else {
+        // teacher: class controls
+        const renderControls = (st) => {
+          const reading = st.phase === 'reading';
+          $('#controls').innerHTML = `<div class="card-head"><h3>Class controls</h3><span class="badge ${reading ? 'bad' : ''}">${reading ? 'READING TIME' : 'LESSON'}</span></div>
+            <div class="row" style="flex-wrap:wrap"><button class="btn ${reading ? '' : 'primary'}" id="phaseBtn">${reading ? 'End reading time' : 'Start reading time'}</button>
+              ${readerUrl ? `<a class="btn" href="/reader?m=${m.material_id}" target="_blank">${icon('eye')} Preview the reading</a>` : ''}</div>
+            <p class="muted small">Reading time turns on the focus rules for students (leaving the page, looking away, silence pause their session); during the lesson they can watch the video freely.</p>
+            ${paras.length ? `<div class="field" style="margin-top:.75rem"><label>Highlight a paragraph for everyone</label><div class="row"><select id="para" style="flex:1">${paras.map((p, i) => `<option value="${i}" ${st.focus && st.focus.from === p.from ? 'selected' : ''}>¶${i + 1}: ${esc(p.text)}…</option>`).join('')}</select>
+              <button class="btn" id="hlBtn">Highlight</button>${st.focus ? '<button class="btn ghost" id="hlClear">Clear</button>' : ''}</div></div>` : (m.material_id ? '<p class="muted small">Paragraph highlighting works for text readings (not PDFs).</p>' : '')}
+            <div class="field" style="margin-top:.5rem"><label>Message to the class</label><div class="row"><input id="msg" maxlength="300" placeholder="e.g. Read paragraph 2 and find the word that means 'food made by plants'" style="flex:1"><button class="btn" id="msgBtn">Send</button>${st.message ? '<button class="btn ghost" id="msgClear">Clear</button>' : ''}</div></div>`;
+          const set = async (body, note) => { state = await api(`/api/meetings/${m.id}/state`, { method: 'POST', body }); renderControls(state); showMessage(state); if (note) toast(note); };
+          $('#phaseBtn').onclick = () => set({ phase: reading ? 'lesson' : 'reading' }, reading ? 'Reading time ended.' : 'Reading time started - students see it now.');
+          $('#hlBtn')?.addEventListener('click', () => { const p = paras[+$('#para').value]; set({ focus: { from: p.from, to: p.to } }, 'Paragraph highlighted for everyone.'); });
+          $('#hlClear')?.addEventListener('click', () => set({ focus: null }));
+          $('#msgBtn').onclick = () => { const t = $('#msg').value.trim(); if (t) set({ message: t }, 'Message sent.'); };
+          $('#msgClear')?.addEventListener('click', () => set({ message: null }));
+        };
+        renderControls(state); showMessage(state);
+
+        // live reading of every student (updates every 2 s)
+        const es = new EventSource(`/api/live/stream?classId=${m.class_id}&token=${encodeURIComponent(session.token)}`);
+        es.onmessage = (e) => {
+          const list = JSON.parse(e.data).sort((a, b) => b.online - a.online);
+          $('#cnt').textContent = `${list.filter((s) => s.online).length}/${list.length} reading`;
+          $('#live').innerHTML = list.map((s) => `<div class="live-row"><b>${esc(s.name)}</b>${!s.online ? '<span class="muted small">offline</span>' : s.paused ? '<span class="badge bad">Paused</span>' : stateTag(s.state)}
+            ${s.online ? `<div class="progress" style="grid-column:1/-1"><i style="width:${s.progress}%"></i></div><span class="muted small" style="grid-column:1/-1">${s.progress}% · ${s.wpm} wpm · focus ${s.focus}%${s.mode === 'voice' ? ' · reading aloud' : ''}${s.alerts ? ` · ${s.alerts} help prompts` : ''}${s.violations ? ` · <b style="color:var(--bad)">${s.violations} interruption${s.violations === 1 ? '' : 's'}</b>` : ''}${s.paused ? ` · ${PAUSED[s.paused] || ''}` : ''}</span>` : ''}</div>`).join('') || '<p class="muted small">No students in this class.</p>';
+        };
+        addEventListener('pagehide', () => es.close());
+
+        // attendance (refreshed every 10 s) + after-class report
+        const mins = (s) => (s >= 60 ? `${Math.round(s / 60)} min` : `${s || 0} s`);
+        const loadReport = () => api(`/api/meetings/${m.id}/report`);
+        const renderAtt = (r) => {
+          const here = r.students.filter((s) => s.joined_at);
+          $('#att').innerHTML = `<p class="small muted" style="margin:0 0 .4rem">${here.length} of ${r.students.length} joined</p>` + r.students.map((s) => `<div class="live-row"><b>${esc(s.name)}</b>
+            ${s.joined_at ? `<span class="badge ${Date.now() - s.last_seen < 15000 ? 'ok' : ''}">${Date.now() - s.last_seen < 15000 ? 'here' : 'left'}</span><span class="muted small" style="grid-column:1/-1">joined ${fmt.ago(s.joined_at)} · present ${mins(s.seconds)}</span>` : '<span class="badge warn">absent</span>'}</div>`).join('');
+        };
+        const refresh = () => loadReport().then(renderAtt).catch(() => {});
+        refresh(); setInterval(refresh, 10000);
+        $('#reportBtn').onclick = async () => {
+          const r = await loadReport();
+          modal(`<h2>After-class report</h2><p class="muted">${esc(m.title)} · ${esc(m.class_name)} · ${fmt.dateTime(m.starts_at)}</p>
+            <div class="table-wrap"><table class="att"><thead><tr><th>Student</th><th>Attendance</th><th>Reading in this class</th><th class="num">Speed</th><th class="num">Focus</th><th class="num">Struggle</th><th class="num">Quiz</th><th class="num">Interruptions</th></tr></thead><tbody>
+            ${r.students.map((s) => { const x = s.sessions[s.sessions.length - 1]; return `<tr><td><b>${esc(s.name)}</b></td>
+              <td>${s.joined_at ? `joined ${new Date(s.joined_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, ${mins(s.seconds)}` : '<span class="badge warn">absent</span>'}</td>
+              <td>${x ? `<a href="/report?id=${x.id}">${esc(x.title)}</a> <span class="muted small">(${{ gaze: 'eye tracking', voice: 'read aloud' }[x.mode] || 'pointer'}, ${Math.round(((x.words_read || 0) / (x.words_total || 1)) * 100)}% read${s.sessions.length > 1 ? `, ${s.sessions.length} sessions` : ''})</span>` : '<span class="muted">-</span>'}</td>
+              <td class="num">${x ? Math.round(x.wpm || 0) + ' wpm' : '-'}</td><td class="num">${x ? Math.round(x.focus || 0) + '%' : '-'}</td>
+              <td class="num">${x ? `<span class="badge ${x.struggle >= 50 ? 'bad' : x.struggle >= 30 ? 'warn' : 'ok'}">${Math.round(x.struggle || 0)}</span>` : '-'}</td>
+              <td class="num">${x?.quiz_score != null ? Math.round(x.quiz_score) + '%' : '-'}</td><td class="num">${x ? x.interruptions || 0 : '-'}</td></tr>`; }).join('')}
+            </tbody></table></div>`, { wide: true });
+        };
+      }
+    } catch (e) {
+      $('#app').innerHTML = `<div class="card empty" style="margin:2rem">${icon('alert')}<p>${esc(e.message)}</p><a class="btn" href="${home(user.role)}">Back</a></div>`;
+    }
+  </script>
+</body>
+</html>

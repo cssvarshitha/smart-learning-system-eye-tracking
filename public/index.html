@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GazeLearn · Smart Learning System Using Eye Tracking</title>
+  <meta name="description" content="A smart learning system that follows a student's eyes word by word with an ordinary webcam, highlights the exact word being read, detects struggle and gives teachers and parents clear insights.">
+  <meta name="theme-color" content="#0f6e66">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    body { background: #fff; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 0 1.5rem; }
+    section { padding: 5.5rem 0; }
+    .eyebrow { font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--brand); margin-bottom: .75rem; }
+    .h2 { font-size: clamp(1.8rem, 3.2vw, 2.5rem); font-weight: 800; letter-spacing: -.025em; max-width: 22ch; }
+    .lead { font-size: 1.12rem; color: var(--ink-2); max-width: 62ch; }
+    .center { text-align: center; } .center .h2, .center .lead { margin-left: auto; margin-right: auto; }
+
+    header.nav-top { position: sticky; top: 0; z-index: 50; background: rgba(255, 255, 255, .88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    header.nav-top .container { display: flex; align-items: center; gap: 2rem; height: 68px; }
+    .links { display: flex; gap: 1.6rem; font-size: .93rem; font-weight: 500; }
+    .links a { color: var(--ink-2); }
+    .links a:hover { color: var(--ink); text-decoration: none; }
+    .nav-cta { margin-left: auto; display: flex; gap: .5rem; }
+
+    .hero { padding: 4.5rem 0 4rem; background: radial-gradient(1200px 500px at 85% -10%, #e6f4f2 0%, transparent 60%); }
+    .hero .container { display: grid; grid-template-columns: 1fr 1.05fr; gap: 3.5rem; align-items: center; }
+    .hero h1 { font-size: clamp(2.3rem, 4.6vw, 3.6rem); font-weight: 800; letter-spacing: -.035em; line-height: 1.06; margin-bottom: 1.25rem; }
+    .hero h1 em { font-style: normal; background: linear-gradient(transparent 62%, var(--hl) 62%); }
+    .hero .lead { font-size: 1.18rem; margin-bottom: 2rem; }
+    .trust { display: flex; gap: 1.4rem; flex-wrap: wrap; margin-top: 2rem; font-size: .86rem; color: var(--muted); }
+    .trust span { display: flex; align-items: center; gap: .4rem; }
+    .trust svg { width: 16px; height: 16px; color: var(--brand); }
+
+    .demo { background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 60px rgba(14, 23, 38, .10); overflow: hidden; }
+    .demo-bar { display: flex; align-items: center; gap: .6rem; padding: .7rem 1rem; border-bottom: 1px solid var(--line); font-size: .8rem; color: var(--muted); background: #fbfcfc; flex-wrap: wrap; }
+    .demo-bar .dots { display: flex; gap: 5px; } .demo-bar .dots i { width: 9px; height: 9px; border-radius: 50%; background: #e3e8ee; }
+    .demo-body { position: relative; padding: 1.6rem 1.8rem 2rem; font-family: "Atkinson Hyperlegible", Verdana, sans-serif; font-size: 1.32rem; line-height: 2.15; color: #1d2433; cursor: crosshair; user-select: none; }
+    .demo-body .w { border-radius: 5px; padding: .04em .06em; margin: 0 -.06em; transition: background-color .12s; }
+    .demo-body .w.cur { background: var(--hl); box-shadow: 0 0 0 2px var(--hl); }
+    .demo-body .w.read { background: rgba(15, 110, 102, .07); }
+    .demo-ptr { position: absolute; left: 0; top: 0; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 4px rgba(15, 110, 102, .25); pointer-events: none; }
+    .demo-raw { position: absolute; left: 0; top: 0; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: rgba(225, 29, 72, .55); pointer-events: none; }
+    .demo-foot { display: flex; gap: 1rem; justify-content: space-between; align-items: center; padding: .7rem 1.1rem; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); flex-wrap: wrap; }
+    .key { display: inline-flex; align-items: center; gap: .35rem; } .key i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .problems { background: var(--bg); }
+    .cards3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 2.5rem; }
+    .pcard { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 1.6rem; }
+    .pcard .num { font-size: .8rem; font-weight: 700; color: var(--brand); letter-spacing: .08em; }
+    .pcard h3 { font-size: 1.12rem; margin: .6rem 0 .5rem; }
+    .pcard p { color: var(--ink-2); margin: 0; font-size: .95rem; }
+
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.25rem; margin-top: 3rem; counter-reset: s; }
+    .step { position: relative; padding-top: 3.2rem; }
+    .step::before { counter-increment: s; content: counter(s); position: absolute; top: 0; left: 0; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; }
+    .step::after { content: ""; position: absolute; top: 1.15rem; left: 2.9rem; right: -.6rem; height: 2px; background: var(--line); }
+    .step:last-child::after { display: none; }
+    .step h3 { font-size: 1.08rem; } .step p { color: var(--ink-2); font-size: .95rem; }
+
+    .tech { background: #0e1726; color: #cbd5e1; }
+    .tech .h2 { color: #fff; } .tech .lead { color: #a8b3c4; } .tech .eyebrow { color: #5eead4; }
+    .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: .75rem; margin: 3rem 0 2.5rem; }
+    .pipe div { background: #162133; border: 1px solid #23324a; border-radius: 14px; padding: 1.1rem 1rem; position: relative; }
+    .pipe div:not(:last-child)::after { content: "→"; position: absolute; right: -.68rem; top: 50%; transform: translateY(-50%); color: #5eead4; font-weight: 700; z-index: 1; }
+    .pipe b { color: #fff; display: block; font-size: .95rem; margin-bottom: .3rem; } .pipe span { font-size: .82rem; color: #94a3b8; }
+    .bench { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; }
+    .bench div { border-top: 1px solid #23324a; padding-top: 1.1rem; }
+    .bench .big { font-size: 2.4rem; font-weight: 800; color: #fff; letter-spacing: -.03em; }
+    .bench .big small { font-size: 1rem; color: #94a3b8; font-weight: 600; margin-left: .4rem; }
+    .bench p { margin: .25rem 0 0; font-size: .9rem; }
+
+    .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; margin-top: 3rem; }
+    .feature { background: #fff; padding: 1.7rem; }
+    .feature svg { width: 26px; height: 26px; color: var(--brand); margin-bottom: .8rem; }
+    .feature h3 { font-size: 1.05rem; margin-bottom: .4rem; } .feature p { color: var(--ink-2); font-size: .93rem; margin: 0; }
+
+    .audience { background: var(--bg); }
+    .aud { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 2.5rem; }
+    .aud .card { padding: 1.8rem; }
+    .aud .card > svg { width: 30px; height: 30px; color: var(--brand); }
+    .aud h3 { font-size: 1.25rem; margin: .8rem 0 1rem; }
+    .aud ul { list-style: none; padding: 0; margin: 0 0 1.5rem; }
+    .aud li { padding: .45rem 0 .45rem 1.6rem; position: relative; color: var(--ink-2); font-size: .95rem; }
+    .aud li::before { content: ""; position: absolute; left: 0; top: .85rem; width: .7rem; height: .4rem; border-left: 2px solid var(--brand); border-bottom: 2px solid var(--brand); transform: rotate(-45deg); }
+
+    .plat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 2.5rem; }
+    .plat .card svg { width: 28px; height: 28px; color: var(--brand); }
+    .plat h3 { margin: .7rem 0 .4rem; } .plat p { color: var(--ink-2); font-size: .93rem; }
+
+    .privacy { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: center; }
+    .privacy ul { padding-left: 1.1rem; color: var(--ink-2); } .privacy li { margin: .5rem 0; }
+
+    .faq { max-width: 820px; margin: 2.5rem auto 0; }
+    .faq details { border-bottom: 1px solid var(--line); padding: 1.1rem 0; }
+    .faq summary { font-weight: 600; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; font-size: 1.02rem; }
+    .faq summary::after { content: "+"; color: var(--brand); font-size: 1.3rem; line-height: 1; }
+    .faq details[open] summary::after { content: "–"; }
+    .faq p { color: var(--ink-2); margin: .75rem 0 0; }
+
+    .cta { background: linear-gradient(135deg, #0b4f4a, #0f6e66); color: #e6f4f2; border-radius: 24px; padding: 3.5rem; display: flex; justify-content: space-between; align-items: center; gap: 2rem; flex-wrap: wrap; }
+    .cta h2 { color: #fff; font-size: 2rem; letter-spacing: -.02em; margin: 0 0 .4rem; }
+    .cta .btn.primary { background: #fff; color: var(--brand-ink); border-color: #fff; }
+    footer { border-top: 1px solid var(--line); padding: 2.5rem 0; font-size: .87rem; color: var(--muted); margin-top: 4rem; }
+    footer .container { display: flex; justify-content: space-between; gap: 2rem; flex-wrap: wrap; }
+
+    @media (max-width: 980px) {
+      .links { display: none; }
+      .hero .container, .privacy { grid-template-columns: 1fr; }
+      .cards3, .aud, .plat, .features, .bench { grid-template-columns: 1fr 1fr; }
+      .steps { grid-template-columns: 1fr 1fr; } .step::after { display: none; }
+      .pipe { grid-template-columns: 1fr 1fr; } .pipe div::after { display: none; }
+    }
+    @media (max-width: 640px) {
+      section { padding: 3.5rem 0; }
+      .cards3, .aud, .plat, .features, .bench, .steps, .pipe { grid-template-columns: 1fr; }
+      .demo-body { font-size: 1.1rem; padding: 1.2rem; }
+      .cta { padding: 2rem; }
+      .nav-cta .btn:not(.primary) { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <header class="nav-top">
+    <div class="container">
+      <a class="brand" href="/" id="brand">GazeLearn</a>
+      <nav class="links" aria-label="Sections"><a href="#how">How it works</a><a href="#technology">Technology</a><a href="#features">Features</a><a href="#for">Who it's for</a><a href="#faq">FAQ</a></nav>
+      <div class="nav-cta" id="navCta"><a class="btn ghost" href="/login">Log in</a><a class="btn primary" href="/login?mode=signup">Get started</a></div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="container">
+      <div>
+        <div class="eyebrow">Smart Learning System Using Eye Tracking</div>
+        <h1>Reading support that <em>sees what students see</em>.</h1>
+        <p class="lead">GazeLearn follows a student's eyes with an ordinary webcam, highlights the exact word being read, and offers help the moment reading becomes difficult. Teachers and parents get clear insight into how each child reads.</p>
+        <div class="row"><a class="btn primary lg" href="/login?mode=signup">Create a free account</a><a class="btn lg" href="/login">Try the demo accounts</a></div>
+        <div class="trust" id="trust"></div>
+      </div>
+      <div class="demo" aria-label="Interactive demonstration of word-level tracking">
+        <div class="demo-bar"><span class="dots"><i></i><i></i><i></i></span><span>Live demo · real tracking engine</span>
+          <span style="margin-left:auto" id="demoMode">Simulated reader</span></div>
+        <div class="demo-body" id="demoText">The water you drink today may once have been part of a cloud above the ocean, a glacier in the mountains, or even a puddle where dinosaurs walked. Water on Earth is always moving in a great loop called the water cycle. It begins when the sun warms oceans, lakes and rivers, turning some of the water into an invisible gas.</div>
+        <div class="demo-foot"><span class="key"><i style="background:rgba(225,29,72,.55)"></i>raw webcam-quality gaze estimate</span><span class="key"><i style="background:var(--brand)"></i>GazeLearn word pointer</span>
+          <span>Move your mouse over the text to drive it</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="problems">
+    <div class="container">
+      <div class="eyebrow">Why it is needed</div>
+      <h2 class="h2">Reading difficulties are invisible until it's too late.</h2>
+      <p class="lead">A teacher cannot watch thirty pairs of eyes at once, and a test only reveals a problem weeks after it started. The signals that a student is struggling (re-reading, long pauses, drifting attention) happen in the eyes, in real time.</p>
+      <div class="cards3">
+        <div class="pcard"><div class="num">01 · HIDDEN</div><h3>Struggle goes unnoticed</h3><p>Students rarely ask for help. They re-read the same line, lose their place or quietly give up, and nobody sees it.</p></div>
+        <div class="pcard"><div class="num">02 · LATE</div><h3>Feedback comes too late</h3><p>Grades and tests measure the result, not the reading process. By then, gaps in vocabulary and comprehension have grown.</p></div>
+        <div class="pcard"><div class="num">03 · GENERIC</div><h3>One-size-fits-all help</h3><p>Every student gets the same text and the same support, regardless of their speed, focus or the exact words that trip them up.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="container">
+      <div class="eyebrow">How it works</div>
+      <h2 class="h2">From webcam to word-level insight in four steps.</h2>
+      <div class="steps">
+        <div class="step"><h3>Calibrate in a minute</h3><p>Look at nine dots, then a few highlighted words. The system learns how your eyes map to the screen and measures its own accuracy.</p></div>
+        <div class="step"><h3>Read naturally</h3><p>Open an assignment, a PDF or any text. A soft pointer follows your gaze and highlights the exact word you are reading.</p></div>
+        <div class="step"><h3>Detect behaviour</h3><p>Fixations, re-reading, skipping and looking away are analysed live and classified as focused, skimming, struggling, overloaded or zoning out.</p></div>
+        <div class="step"><h3>Help &amp; report</h3><p>Hard words get definitions and pronunciation, stuck sentences get read aloud or explained. Every session becomes a report for students, teachers and parents.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tech" id="technology">
+    <div class="container">
+      <div class="eyebrow">How the eye tracking works</div>
+      <h2 class="h2">Word-level accuracy from an ordinary webcam.</h2>
+      <p class="lead">Webcam gaze estimates are noisy (often 100-200 px off), which is several words of error. GazeLearn closes the gap with a reading-aware model: it knows people read left to right, line by line, and uses that to decide which word you are actually on.</p>
+      <div class="pipe">
+        <div><b>Webcam</b><span>Processed on your device; video is never uploaded</span></div>
+        <div><b>Face &amp; iris mesh</b><span>MediaPipe finds 478 landmarks, including both irises and eyelids</span></div>
+        <div><b>Personal gaze model</b><span>Iris position, eyelid opening and head pose, fitted to your eyes during calibration</span></div>
+        <div><b>Smoothing</b><span>Blink rejection, spike removal and a One-Euro filter cut jitter without lag</span></div>
+        <div><b>Word tracker</b><span>Bayesian reading model snaps gaze to the exact word &amp; line</span></div>
+        <div><b>Insights</b><span>Fixations, regressions, focus, struggle and assistance</span></div>
+      </div>
+      <div class="bench">
+        <div><div class="big">92%<small>vs 31%</small></div><p>correct-line accuracy with realistic webcam error, compared with snapping raw gaze to the nearest word.</p></div>
+        <div><div class="big">88%<small>vs 39%</small></div><p>correct line even when the calibration drifts during reading, thanks to the start-word check and line-by-line drift correction.</p></div>
+        <div><div class="big">~1 min<small>setup</small></div><p>A live setup checklist, then 15 dots you simply look at, a few highlighted words, and an accuracy check on fresh points. Clicking a word while reading teaches the tracker.</p></div>
+      </div>
+      <p class="small" style="margin-top:1.5rem;color:#7d8aa0">Figures come from the project's reproducible simulation benchmark (<span class="mono">npm run bench</span>), using correlated error of about 90&nbsp;px and, for the drift figure, the offset and slow drift measured in real calibration logs. Exact-word accuracy is about 45% in both cases (usually one word away otherwise). Real-world accuracy depends on camera, lighting and head movement.</p>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="container center">
+      <div class="eyebrow">Features</div>
+      <h2 class="h2">Everything a reading classroom needs.</h2>
+      <div class="features" id="featureGrid" style="text-align:left"></div>
+    </div>
+  </section>
+
+  <section class="audience" id="for">
+    <div class="container">
+      <div class="eyebrow">Who it's for</div>
+      <h2 class="h2">One system, three connected views.</h2>
+      <p class="lead">Teachers share a class code, students join with it, and parents link to their child with a personal code. Everyone sees exactly what they need, and nothing they shouldn't.</p>
+      <div class="aud" id="audGrid"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="container">
+      <div class="eyebrow">Platforms</div>
+      <h2 class="h2">Use it on the device you have.</h2>
+      <div class="plat" id="platGrid"></div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="container privacy">
+      <div><div class="eyebrow">Privacy by design</div><h2 class="h2">Your camera stays yours.</h2>
+        <p class="lead">Eye tracking runs entirely in the browser. GazeLearn stores reading statistics, never images or video.</p></div>
+      <div class="card" style="padding:1.8rem"><ul>
+        <li>Video frames are processed locally and discarded immediately.</li>
+        <li>Only reading metrics (speed, focus, difficult words) are saved to the server.</li>
+        <li>Teachers see live progress and focus, never the camera.</li>
+        <li>Parents only see children who shared their personal link code.</li>
+        <li>Passwords are hashed with scrypt; every data request is permission-checked by role.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="faq" style="background:var(--bg)">
+    <div class="container center">
+      <div class="eyebrow">FAQ</div>
+      <h2 class="h2">Questions, answered.</h2>
+      <div class="faq" style="text-align:left">
+        <details><summary>Do I need special eye-tracking hardware?</summary><p>No. A standard laptop or USB webcam is enough. Accuracy improves with good, even lighting and a steady head position, and the reader guides you through both during calibration.</p></details>
+        <details><summary>How accurate is word-level tracking with a webcam?</summary><p>Raw webcam gaze is only accurate to a few words. GazeLearn combines careful calibration with a reading-aware model that follows the line you are reading reliably and the exact word roughly half the time with a good calibration (usually within a word or two otherwise). Reading-behaviour analysis is designed for this: it compares you with your own baseline, so tracker noise is not mistaken for struggling. If the pointer drifts, click the word you are reading to correct it instantly.</p></details>
+        <details><summary>Does it work on phones and tablets?</summary><p>Yes. The whole system is responsive and installable as an app. On phones and tablets the touch-pointer mode is recommended; webcam eye tracking works there too but is experimental because front cameras move with the device.</p></details>
+        <details><summary>Can it read PDFs?</summary><p>Yes. PDFs open either in a reflowed reading view (best tracking accuracy, adjustable font size) or in their original page layout with word-level highlighting.</p></details>
+        <details><summary>What does the AI assistant do?</summary><p>When a student keeps re-reading a passage, they can ask for a simple explanation, a simplified version or a summary. With an Anthropic API key configured it uses Claude; otherwise an offline summariser keeps the feature working.</p></details>
+        <details><summary>Is any video recorded?</summary><p>Never. Video frames are analysed on the device and immediately discarded. Only numbers about reading behaviour are stored.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="container"><div class="cta">
+      <div><h2>See how your students really read.</h2><p style="margin:0;opacity:.85">Create a free account, or explore with the student, teacher and parent demo accounts.</p></div>
+      <div class="row"><a class="btn primary lg" href="/login?mode=signup">Get started</a><a class="btn lg" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)" href="/login">Demo accounts</a></div>
+    </div></div>
+  </section>
+
+  <footer><div class="container">
+    <div><b style="color:var(--ink)">GazeLearn</b> · Smart Learning System Using Eye Tracking<br>Final-year B.Tech project</div>
+    <div>Built with MediaPipe FaceMesh (iris), pdf.js and Chart.js.<br>Gaze approach builds on WebGazer.js; reading-state model inspired by AI-GARA.</div>
+  </div></footer>
+
+  <script type="module" src="/js/home.js"></script>
+</body>
+</html>

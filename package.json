@@ -1,0 +1,27 @@
+{
+  "name": "smart-learning-eye-tracking",
+  "version": "1.0.0",
+  "description": "Smart Learning System Using Eye Tracking - word-level gaze tracking, reading analytics and role-based dashboards",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --no-warnings=ExperimentalWarning server/index.js",
+    "seed": "node --no-warnings=ExperimentalWarning server/seed.js",
+    "test": "node --no-warnings=ExperimentalWarning --test \"tests/*.test.mjs\"",
+    "test:e2e": "node tests/e2e.mjs",
+    "bench": "node tests/sim.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.9.0",
+    "chart.js": "^4.4.0",
+    "express": "^5.1.0",
+    "pdfjs-dist": "^4.10.38",
+    "webgazer": "^3.5.3"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.17.0"
+  }
+}

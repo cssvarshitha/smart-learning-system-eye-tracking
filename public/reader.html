@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reader · GazeLearn</title>
+  <meta name="theme-color" content="#0f6e66">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Atkinson+Hyperlegible:wght@400;700&family=Lexend:wght@400;600&family=Literata:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/reader.css">
+</head>
+<body class="reader">
+  <div class="progress-line" id="progressLine"></div>
+  <header class="rbar">
+    <a class="btn sm" id="backBtn" href="/student" aria-label="Back to dashboard"></a>
+    <span class="title" id="docTitle">Reader</span>
+    <span class="dotst" id="modeChip"></span>
+    <span class="badge" id="classChip" hidden></span>
+    <div class="live" id="live" hidden>
+      <span id="stateChip"></span>
+      <span>Speed <b id="mWpm">0</b> wpm</span>
+      <span>Focus <b id="mFocus">100</b>%</span>
+      <span>Progress <b id="mProg">0</b>%</span>
+    </div>
+    <div class="row" id="tools" hidden>
+      <button class="btn sm" id="assistBtn" title="Smart assist for the current paragraph"></button>
+      <button class="btn sm" id="recenterBtn" title="Re-center pointer (R)"></button>
+      <button class="btn sm" id="calibBtn" title="Recalibrate eye tracker"></button>
+      <button class="btn sm" id="settingsBtn" title="Reading settings"></button>
+      <button class="btn sm primary" id="finishBtn">Finish</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <section class="start" id="start"></section>
+    <article class="doc hidden" id="doc"></article>
+  </main>
+
+  <div id="pointer"></div>
+  <div id="ruler"></div>
+  <div id="gazeDot"></div>
+  <aside class="assist" id="assist" aria-live="polite"></aside>
+  <aside class="drawer" id="drawer" aria-label="Reading settings"></aside>
+
+  <script type="module" src="/js/reader.js"></script>
+</body>
+</html>

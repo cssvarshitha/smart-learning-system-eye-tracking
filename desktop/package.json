@@ -1,0 +1,82 @@
+{
+  "name": "gazelearn-desktop",
+  "productName": "GazeLearn",
+  "version": "1.0.0",
+  "description": "GazeLearn - Smart Learning System Using Eye Tracking (desktop app)",
+  "author": "GazeLearn final-year project team",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64",
+    "dist:dir": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.gazelearn.desktop",
+    "productName": "GazeLearn",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "icon.png",
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": [
+          "**/*.js"
+        ]
+      },
+      {
+        "from": "../public",
+        "to": "public"
+      },
+      {
+        "from": "../node_modules",
+        "to": "node_modules",
+        "filter": [
+          "**/*",
+          "!**/*.map",
+          "!**/*.md",
+          "!**/test/**",
+          "!**/*.d.ts",
+          "!@tensorflow/**",
+          "!@tensorflow-models/**",
+          "!@mediapipe/**",
+          "!@napi-rs/**",
+          "!@types/**",
+          "!core-js/**",
+          "!webgazer/src/**",
+          "!pdfjs-dist/build/**",
+          "!pdfjs-dist/web/**",
+          "!pdfjs-dist/image_decoders/**",
+          "!pdfjs-dist/types/**"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.png"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "icon.png",
+      "extendInfo": {
+        "NSCameraUsageDescription": "GazeLearn uses the camera for on-device eye tracking while you read."
+      }
+    },
+    "linux": {
+      "target": "AppImage",
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
