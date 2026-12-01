@@ -988,7 +988,7 @@ function renderDrawer() {
   const seg = (key, opts) => `<div class="seg" data-key="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${set[key] == v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   const chk = (key, label) => `<label class="check"><input type="checkbox" data-key="${key}" ${set[key] ? 'checked' : ''}> ${label}</label>`;
   $('#drawer').innerHTML = `
-    <div class="row spread"><h2 style="margin:0;font-size:1.15rem">Reading settings</h2><button class="btn ghost sm" data-close-drawer>${icon('x')}</button></div>
+    <div class="row spread"><h2 style="margin:0;font-size:1.15rem">Reading settings</h2><button class="btn ghost sm drawer-close" data-close-drawer aria-label="Close settings" title="Close (Esc)">${icon('x')}</button></div>
     <h3>Text size <span id="fsv">${set.fontSize}px</span></h3><input type="range" min="18" max="44" step="1" value="${set.fontSize}" data-key="fontSize">
     <h3>Line spacing</h3><input type="range" min="1.5" max="2.8" step="0.1" value="${set.lineHeight}" data-key="lineHeight">
     <h3>Column width</h3><input type="range" min="560" max="1200" step="20" value="${set.width}" data-key="width">
@@ -1007,13 +1007,21 @@ function renderDrawer() {
     <h3>Eye tracking</h3>${chk('autoCheck', 'Quick accuracy check at new paragraphs (keeps the pointer accurate)')}${chk('preview', 'Show camera preview')}${chk('gazeDot', 'Show raw gaze point (debug)')}
     ${chk('noise', 'Pointer mode: simulate webcam noise')}
     <p class="small muted" style="margin-top:1rem">Shortcuts: R re-center · F ruler · H highlight${STRICT ? '' : ' · Esc close help'}</p>`;
-  $('[data-close-drawer]').onclick = () => $('#drawer').classList.remove('open');
+  $('[data-close-drawer]').onclick = closeDrawer;
   $$('#drawer input[type=range]').forEach((inp) => (inp.oninput = () => { set[inp.dataset.key] = +inp.value; if (inp.dataset.key === 'lineHeight') set.spacingChosen = true; $('#fsv').textContent = set.fontSize + 'px'; $('#thv').textContent = set.struggleSec + ' s'; applySettings(); }));
   $$('#drawer select').forEach((sel) => (sel.onchange = () => { set[sel.dataset.key] = +sel.value; applySettings(); }));
   $$('#drawer input[type=checkbox]').forEach((inp) => (inp.onchange = () => { set[inp.dataset.key] = inp.checked; applySettings(); }));
   $$('#drawer .seg').forEach((sg) => $$('button', sg).forEach((b) => (b.onclick = () => { set[sg.dataset.key] = b.dataset.v; $$('button', sg).forEach((x) => x.classList.toggle('on', x === b)); applySettings(); })));
 }
-$('#settingsBtn').onclick = () => { renderDrawer(); $('#drawer').classList.add('open'); };
+const closeDrawer = () => $('#drawer').classList.remove('open');
+// The Settings button toggles the drawer; Esc or a click outside it also closes it.
+$('#settingsBtn').onclick = (e) => {
+  e.stopPropagation();
+  if ($('#drawer').classList.contains('open')) return closeDrawer();
+  renderDrawer(); $('#drawer').classList.add('open');
+};
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#drawer').classList.contains('open')) closeDrawer(); });
+addEventListener('pointerdown', (e) => { if ($('#drawer').classList.contains('open') && !e.target.closest('#drawer, .modal-bg')) closeDrawer(); });
 
 // ---------- finish: quiz, save, results ----------
 function quiz(questions) {

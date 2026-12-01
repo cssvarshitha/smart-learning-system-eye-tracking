@@ -57,6 +57,8 @@ body.reader[data-theme="dark"] { --paper: #14181f; --text: #e5e7eb; --dim: #9aa3
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 100%); background: var(--surface); color: var(--ink); z-index: 90; box-shadow: -10px 0 40px rgba(0, 0, 0, .15);
   padding: 1.25rem; overflow-y: auto; transform: translateX(105%); transition: transform .25s; }
 .drawer.open { transform: none; }
+.drawer-close { flex: none; padding: .4rem; }
+.drawer-close svg { width: 20px; height: 20px; display: block; }
 .drawer h3 { margin-top: 1.25rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .seg { display: flex; gap: .35rem; flex-wrap: wrap; }
 .seg button { flex: 1; padding: .45rem .5rem; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; cursor: pointer; font: 500 .84rem var(--font); color: var(--ink); }

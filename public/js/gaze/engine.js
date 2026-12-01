@@ -88,6 +88,11 @@ export class WordTracker {
       adaptScale: false, scaleForget: 0.8, scaleRidge: 2, scaleMin: 0.7, scaleMax: 1.6,
       scaleInit: 1,             // starting vertical scale (and the value the fit is pulled toward)
       adaptSigma: false,        // learn the per-sample vertical error from read lines (sets sigmaY)
+      // Reading pace (`adaptPace`): pMove is how fast the pointer expects to move on. A fixed value fits
+      // one reading speed only - for a slower reader the pointer runs ahead and flickers between words.
+      // Each line read through gives the reader's words per second, and pMove follows it
+      // (pMove x (pace / paceRef)^paceExp, clamped).
+      adaptPace: false, paceRef: 0.0035, paceExp: 0.7, paceRate: 0.3, pMoveMin: 0.04, pMoveMax: 0.22,
       ...opts,
     };
     this.words = [];
@@ -96,7 +101,7 @@ export class WordTracker {
   reset() {
     this.idx = -1; this.offset = { x: 0, y: 0 }; this.run = null; this.ay = this.o.scaleInit; this.st = null; this.sdY = null;
     this.post = new Float64Array(this.words.length);
-    this.dyE = 0; this.reloc = 0;
+    this.dyE = 0; this.reloc = 0; this.pace = null; this.pm = this.o.pMove;
   }
   // Reading starts here (e.g. the first word of the text): trust it instead of a noisy first guess.
   anchor(i) {
@@ -167,9 +172,15 @@ export class WordTracker {
         if (o.adaptScale) this.#fitY(rawV, tgtV, 1);
         else this.offset.y = clamp(this.offset.y + o.adaptRate * (L.cy - r.gy / r.n - this.offset.y));
         this.offset.x = clamp(this.offset.x + o.adaptRateX * (r.wx / r.n - r.gx / r.n - this.offset.x));
+        if (o.adaptPace && r.ms > 400) this.#learnPace(len / r.ms);
       }
     }
-    this.run = { line: newLine, gx: 0, gy: 0, wx: 0, vy: 0, vt: 0, sy2: 0, n: 0, words: new Set() };
+    this.run = { line: newLine, gx: 0, gy: 0, wx: 0, vy: 0, vt: 0, sy2: 0, n: 0, ms: 0, words: new Set() };
+  }
+  #learnPace(wordsPerMs) {
+    const o = this.o, lp = Math.log(Math.max(1e-4, Math.min(0.02, wordsPerMs)));
+    this.pace = this.pace === null ? lp : this.pace + o.paceRate * (lp - this.pace);
+    this.pm = Math.max(o.pMoveMin, Math.min(o.pMoveMax, o.pMove * Math.exp(o.paceExp * (this.pace - Math.log(o.paceRef)))));
   }
   // Indices of words whose box intersects [top, bottom] (assumes y grows with reading order).
   range(top, bottom) {
@@ -212,7 +223,7 @@ export class WordTracker {
     if (minD > o.offText * o.offText) return { index: this.idx, onText: false, prob: 0 };
 
     const k = Math.min(Math.max(dtMs, 1), 250) / 33.3;
-    const pm = 1 - Math.pow(1 - o.pMove, k);
+    const pm = 1 - Math.pow(1 - (o.adaptPace ? this.pm : o.pMove), k);
     const floor = 1 - Math.pow(1 - (relocating ? 0.1 : o.floor), k);
     let mass = 0;
     for (let i = lo; i <= hi; i++) mass += P[i];
@@ -247,7 +258,7 @@ export class WordTracker {
     if (o.adapt && this.lineOf && !relocating) {
       if (!this.run || this.lineOf[this.idx] !== this.run.line) this.#adapt(cur, this.idx);
       const r = this.run, w = W[this.idx];
-      r.gx += gx; r.gy += gy; r.wx += w.x + w.w / 2; r.vy += gy - vtop; r.vt += vtop; r.sy2 += (y - this.lines[r.line].cy) ** 2; r.n++; r.words.add(this.idx);
+      r.gx += gx; r.gy += gy; r.wx += w.x + w.w / 2; r.vy += gy - vtop; r.vt += vtop; r.sy2 += (y - this.lines[r.line].cy) ** 2; r.ms += Math.min(dtMs, 250); r.n++; r.words.add(this.idx);
     }
     return { index: this.idx, onText: true, prob: P[this.idx] };
   }
@@ -260,7 +271,11 @@ export class WordTracker {
 // (scale + offset), so lower lines that the webcam estimates too high are corrected while reading
 // (tests/sim.mjs: compressed sessions with paragraph jumps 73% -> 77% correct line, neutral elsewhere).
 export const GAZE_TRACKER = { adapt: true, adaptRate: 0.4, adaptRateX: 0.3, adaptGate: 2.5, sweep: 0.15, yTrust: 4, pMove: 0.15,
-  jump: true, jumpLines: 2.5, jumpSig: 3.5, jumpTau: 150, jumpHold: 150, relocMs: 500, adaptScale: true };
+  jump: true, jumpLines: 2.5, jumpSig: 3.5, jumpTau: 150, jumpHold: 150, relocMs: 500, adaptScale: true,
+  // adaptPace: the pointer follows the reader's own speed, learned from each line read through (a fixed
+  // pMove made the pointer run ahead of slower readers - tests/sim.mjs, half-speed reader: correct line
+  // 67% -> 93%, correct word 24% -> 46%; normal-speed line accuracy unchanged).
+  adaptPace: true, paceRef: 0.0029 };
 
 // Turns validation samples into tracker parameters.
 // samples: [{tx, ty, px, py}] target vs predicted (viewport px).
