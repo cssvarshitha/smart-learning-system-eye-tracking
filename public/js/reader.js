@@ -50,7 +50,7 @@ const S = {
   mode: null, running: false, calib: null, baseline: null,
   tracker: new WordTracker(), smoother: new GazeSmoother(), dotSmoother: new GazeSmoother({ minCutoff: 0.8, beta: 0.004 }),
   rec: null, cur: -1, onText: false, face: true, gaze: null, dot: null, lastT: 0, startedAt: 0,
-  target: null, pos: null, lastScroll: 0, manualScroll: 0, autoScrolling: 0, cards: 0, alerts: 0, mouse: null, timers: [], lastCheck: 0,
+  target: null, pos: null, lastScroll: 0, manualScroll: 0, eyeYs: [], autoScrolling: 0, cards: 0, alerts: 0, mouse: null, timers: [], lastCheck: 0,
   active: false, pause: null, violations: [], noFaceSince: 0, offSince: 0, lastMove: 0, lastAdjust: 0,
 };
 
@@ -510,6 +510,9 @@ function onGaze(p, t) {
   const f = S.smoother.push(p.x, p.y, t);
   S.gaze = f;
   S.dot = set.gazeDot ? S.dotSmoother.push(p.x, p.y, t) : null;
+  // where the eyes are on screen (with the tracker's drift correction), for auto-scroll
+  S.eyeYs.push([t, S.tracker.ay * f.y + S.tracker.offset.y]);
+  while (S.eyeYs.length && t - S.eyeYs[0][0] > 1200) S.eyeYs.shift();
   const [lo, hi] = visibleRange();
   const r = S.tracker.update(f.x + scrollX, f.y + scrollY, dt, lo, hi, scrollY);
   S.onText = r.onText;
@@ -629,7 +632,13 @@ function maybeAutoScroll(i) {
   if (vy < innerHeight * 0.75) return;
   const idx = progress.map((p) => p[1]);
   if (i - Math.min(...idx) < 4 || i < Math.max(...idx)) return; // must be advancing, at the reading frontier
+  // ...and the eyes themselves must be low on the screen for the last second, not only the pointer:
+  // on short lines (tables, lists) the pointer can run down line after line, and scrolling on the
+  // pointer alone then scrolls on and on while the reader is still higher up.
+  const eyes = S.eyeYs.filter(([te]) => t - te < 1000);
+  if (eyes.length < 10 || eyes.filter(([, y]) => y > innerHeight * 0.6).length < eyes.length * 0.7) return;
   S.lastScroll = S.autoScrolling = t;
+  S.eyeYs = []; // after a scroll, wait to see the eyes low again
   scrollBy({ top: vy - innerHeight * 0.35, behavior: 'smooth' });
 }
 const markManual = () => (S.manualScroll = performance.now());
