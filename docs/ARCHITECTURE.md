@@ -249,6 +249,8 @@ drift correction and jump detection (sections 6.6-6.7), which is what the reader
 | Good calibration + reader jumping between paragraphs | 23% / 38% / **51%** | 42% / 70% / **84%**; re-locks ~1.4 s after a jump |
 | Fast drift (120 px/min), no accuracy checks | 6% / 9% / **29%** | 15% / 24% / **64%** |
 | Fast drift + automatic paragraph checks (section 6.8) | 7% / 23% / **34%** | 19% / 53% / **73%** |
+| Real 9 fps camera (section 6.14), reading | 17% / 44% / **46%** | 38% / 86% / **98%** |
+| Real 9 fps camera + reader jumping between paragraphs | 17% / 41% / **41%** | 38% / 78% / **81%**; right paragraph ~0.5 s after a jump |
 
 Reading mode gives up a little exact-word accuracy in ideal conditions, in exchange for staying on
 the correct line when the calibration drifts. That is the failure students actually saw.
@@ -599,6 +601,52 @@ LIVE. The class page (`classroom.html`):
   % read, speed, focus, struggle, quiz and interruptions, linking to the full report.
 - **Camera:** eye tracking and the video call share the webcam; if the call holds it, the reader explains
   to turn the camera off in the call (you still see and hear the class) or use read aloud / pointer.
+
+### 6.14 Seventh real-camera session: a 9 fps camera made the pointer race and hop
+Report: switching to another paragraph, the pointer did not follow, and it "moved too fast here and there,
+irrespective of where I look". The session (calibration 78 px, 1.1 lines) showed the pointer reading on
+normally, then hopping 17 → 93 → 27 → 15 → 42 within 1.4 s, and again 57 → 43 → 107 → 82.
+
+**Cause: the camera ran at ~9 frames per second, the tracker was tuned at 30.** The calibration log has
+5-8 frames per 0.9 s look (earlier sessions: 11-28). Leave-one-look-out on that log: ~50 px jitter per frame,
+~55-73 px error that persists through a look. The reading prior moves the pointer at a fixed rate *per
+second*, but each frame's gaze evidence counted once *per frame*, so at 9 fps the gaze had about a third of
+its pull: the prior ran the pointer ahead of a reader who stopped on a word, and during a re-lock after a
+jump (high jump probability per second, weak evidence per frame) single noisy frames threw it around.
+
+**Fix:** each sample's likelihood is weighted by the time it covers, `dt / (1/30 s)`, capped at 4 (one frame
+after a blink gap, eyelids still half open, is still one frame). At 30 fps the weight is exactly 1, so the
+tracker behaves bit-for-bit as before there. `tests/sim.mjs` got the camera of this session as a scenario
+(`REAL9`), a "stray hop" count (pointer hops 2+ lines and lands 2+ lines from the eyes), how often the pointer
+is 2+ words ahead during long looks, a time-based re-lock measure (it counted 5 frames, unfair at 9 fps), and
+it now uses the reader's real settings (`GAZE_TRACKER`, moved to `engine.js`).
+
+| 9 fps camera (this session) | Before | After |
+|---|---|---|
+| Reading: correct line / exact word | 87.5% / 39.5% | **98.1% / 46.4%** |
+| Reader jumping between paragraphs: correct line / exact word | 68.8% / 32.8% | **81.4% / 40.9%** |
+| After a jump: right line / right paragraph | 2.2 s / 0.53 s | **1.8 s** / 0.53 s |
+| Stray hops (8 seeds) | 2.6 / min | **1.9 / min** |
+| Pointer 2+ words ahead while the reader stops on a word | 35.7% of the time | **20.4%** (30 fps: 15.8%) |
+
+**Tried and not adopted** (all measured on every scenario, 8 seeds, at the reader's 68 px lines):
+
+- A new jump detector (median gaze of the last 0.3-0.45 s, frame-rate independent) with a one-step move to
+  the gaze and a lower threshold (3x the gaze error instead of 3.5x). It found the paragraph faster at 9 fps
+  (0.43 vs 0.59 s) but cost 2-17 points of correct line in the drift and good-calibration scenarios: a single false
+  trigger moves the pointer to where the *biased* gaze points, and line correction then locks in the wrong
+  line. The original detector's gradual re-lock keeps ~20% of the old belief, so a false alarm is cheap.
+- A lower threshold on the original detector (3 or 3.25x): no gain on jumps, -7 points on the logged-session
+  scenario. This confirms 6.9: a 2-3 line jump looks the same as ~1 line of slowly changing webcam error
+  for the first second.
+- A slower reading prior (`pMove` 0.11): halves running ahead on long looks, but the pointer lags a normal
+  reader (exact word 66% -> 29% on idealised noise).
+
+**What a 2-3 line jump still needs:** with ~55-73 px of slowly changing error (about a line), the tracker
+cannot tell a short jump from drift in under a second, so the pointer may keep reading the old place until
+the reader's eyes have clearly moved 3-4 lines (another paragraph usually is). **Clicking the word** (or
+**R**) moves it at once and teaches the model that screen area. Reading at a higher frame rate also helps:
+close other heavy tabs/apps; the frame rate is limited by how fast the laptop runs MediaPipe.
 
 ---
 

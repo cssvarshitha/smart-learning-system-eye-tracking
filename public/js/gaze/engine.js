@@ -56,6 +56,10 @@ export class GazeSmoother {
 //              vertical sigma is widened again (yTrust): real webcam error drifts slowly, so vertical
 //              gaze is weak evidence and line changes come mostly from the reading sequence and
 //              explicit return sweeps (see tests/sim.mjs and docs/ARCHITECTURE.md 6.6).
+//              Each sample's evidence is weighted by the time it covers (dt / one 30 fps frame), so a
+//              9 fps camera moves the pointer like a 30 fps one; unweighted, the reading prior outran the
+//              gaze at low frame rates and the pointer raced ahead of the reader (docs 6.14). Capped at 4:
+//              the first frame after a blink gap (eyelids still half open = "looking down") is one frame.
 // Line-by-line drift correction (`adapt`): a webcam calibration slowly goes stale (posture, eyelids,
 // light). Each time a line is read through and the eyes sweep to the next line, the gaze recorded on
 // that line is compared with where the line really is, and the offset is nudged. It only learns from
@@ -194,6 +198,7 @@ export class WordTracker {
     }
     const relocating = this.reloc > 0;
     if (relocating) this.reloc = Math.max(0, this.reloc - Math.min(dtMs, 250));
+    const kL = Math.min((Math.max(dtMs, 1) * 30) / 1000, 4); // 30 fps frames this sample covers (exactly 1 at 30 fps)
     const L = new Float64Array(m);
     let minD = Infinity; // off-text test uses the plain (unwidened) error so looking away is still detected
     const sy = o.sigmaY * (relocating ? 1 : o.yTrust);
@@ -201,7 +206,7 @@ export class WordTracker {
       const w = W[lo + i];
       const dx = Math.max(0, Math.abs(x - (w.x + w.w / 2)) - w.w / 2) / o.sigmaX;
       const ady = Math.max(0, Math.abs(y - (w.y + w.h / 2)) - w.h / 4);
-      L[i] = Math.exp(-0.5 * (dx * dx + (ady / sy) ** 2));
+      L[i] = Math.exp(-0.5 * kL * (dx * dx + (ady / sy) ** 2));
       minD = Math.min(minD, dx * dx + (ady / o.sigmaY) ** 2);
     }
     if (minD > o.offText * o.offText) return { index: this.idx, onText: false, prob: 0 };
@@ -247,6 +252,15 @@ export class WordTracker {
     return { index: this.idx, onText: true, prob: P[this.idx] };
   }
 }
+
+// Webcam-gaze word tracker settings used by the reader (tuned with tests/sim.mjs on drift measured in real
+// sessions): line-by-line drift correction, explicit return sweeps, weak vertical evidence while reading, and
+// jump detection so the pointer re-locks quickly when the reader moves to another paragraph.
+// adaptScale: every line read through also teaches the tracker how gaze height maps to screen height
+// (scale + offset), so lower lines that the webcam estimates too high are corrected while reading
+// (tests/sim.mjs: compressed sessions with paragraph jumps 73% -> 77% correct line, neutral elsewhere).
+export const GAZE_TRACKER = { adapt: true, adaptRate: 0.4, adaptRateX: 0.3, adaptGate: 2.5, sweep: 0.15, yTrust: 4, pMove: 0.15,
+  jump: true, jumpLines: 2.5, jumpSig: 3.5, jumpTau: 150, jumpHold: 150, relocMs: 500, adaptScale: true };
 
 // Turns validation samples into tracker parameters.
 // samples: [{tx, ty, px, py}] target vs predicted (viewport px).

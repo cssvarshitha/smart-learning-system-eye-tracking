@@ -1,7 +1,7 @@
 // Student reader: renders text/PDF as word spans, maps gaze (or pointer) to the exact word,
 // drives the moving pointer + highlight, records the session and offers smart assistance.
 import { api, requireUser, home, esc, toast, modal, icon, prefs, fmt, $, $$, stateTag } from './api.js';
-import { GazeSmoother, WordTracker, tokenize, cleanWord } from './gaze/engine.js';
+import { GazeSmoother, WordTracker, GAZE_TRACKER, tokenize, cleanWord } from './gaze/engine.js';
 import { SessionRecorder } from './gaze/metrics.js';
 import * as eye from './gaze/tracker.js';
 import { follow, indexText, readingScore, restarts, voiceStruggle, fluency, CLEAR } from './speech.js';
@@ -19,14 +19,6 @@ const DEFAULTS = { fontSize: 26, lineHeight: 2.1, width: 860, font: 'atkinson', 
 const set = { ...DEFAULTS, ...prefs.get('reader', {}) };
 const FONTS = { atkinson: '"Atkinson Hyperlegible", Verdana, sans-serif', lexend: 'Lexend, Verdana, sans-serif', serif: 'Literata, Georgia, serif', verdana: 'Verdana, Geneva, sans-serif' };
 const doc = $('#doc'), pointerEl = $('#pointer'), rulerEl = $('#ruler'), dotEl = $('#gazeDot');
-// Webcam-gaze word tracker settings (tuned with tests/sim.mjs on drift measured in real sessions):
-// line-by-line drift correction, explicit return sweeps, weak vertical evidence while reading, and
-// jump detection so the pointer re-locks quickly when the reader moves to another paragraph.
-// adaptScale: every line read through also teaches the tracker how gaze height maps to screen height
-// (scale + offset), so lower lines that the webcam estimates too high are corrected while reading
-// (tests/sim.mjs: compressed sessions with paragraph jumps 73% -> 77% correct line, neutral elsewhere).
-const GAZE_TRACKER = { adapt: true, adaptRate: 0.4, adaptRateX: 0.3, adaptGate: 2.5, sweep: 0.15, yTrust: 4, pMove: 0.15,
-  jump: true, jumpLines: 2.5, jumpSig: 3.5, jumpTau: 150, jumpHold: 150, relocMs: 500, adaptScale: true };
 // When the head leaves the positions the gaze model was trained on (turned, leaned in), the reader
 // teaches the new position on 4 highlighted words of the text (real logs: ~354 -> ~145 px), at most
 // this often.

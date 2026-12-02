@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OneEuro, WordTracker, calibrationStats, tokenize, cleanWord } from '../public/js/gaze/engine.js';
+import { OneEuro, WordTracker, GAZE_TRACKER, calibrationStats, tokenize, cleanWord } from '../public/js/gaze/engine.js';
 import { SessionRecorder } from '../public/js/gaze/metrics.js';
 import { benchmark } from './sim.mjs';
 
@@ -150,6 +150,34 @@ test('learning height scale from read lines (adaptScale) helps when the webcam c
   const avg = (t) => [1, 2, 3, 4].reduce((s, seed) => s + benchmark({ seed, ...squeezed, tracker: { ...T, ...t } }).tracker.line / 4, 0);
   const off = avg({}), on = avg({ adaptScale: true });
   assert.ok(on > off + 2, `correct line ${off.toFixed(1)}% -> ${on.toFixed(1)}%`);
+});
+
+// The camera of the latest real session: ~9 fps, ~50 px jitter, ~60 px slowly changing error; eye-tracking line height 2.6.
+const REAL9 = { noise: 50, wander: 60, bias: { x: 10, y: 20 }, print: { pitch: 68, para: 44 }, n: 400, only: true, startOffset: true, tracker: GAZE_TRACKER };
+const avgOf = (runs, f) => runs.reduce((s, r) => s + f(r), 0) / runs.length;
+
+// Measured before the frame-rate fix (unweighted evidence): see the numbers in each test.
+test('at 9 fps the pointer re-locks after a jump to another paragraph without hopping around', () => {
+  // before: 68.8% correct line, 2.6 stray hops/min
+  const runs = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => benchmark({ seed, ...REAL9, reader: { hz: 9, drift: 30, checkEvery: 30000, jumpEvery: 40, jumpRange: [1.5, 8], jumpToPara: true } }));
+  const line = avgOf(runs, (r) => r.tracker.line), stray = avgOf(runs, (r) => r.strayPerMin);
+  assert.ok(line > 71, `correct line ${line.toFixed(1)}%`);
+  assert.ok(stray < 2.3, `${stray.toFixed(1)} stray hops (2+ lines, away from the eyes) per minute`);
+});
+
+test('at 9 fps the pointer waits on a word the reader stops on about as well as at 30 fps', () => {
+  // before: 2+ words ahead during 35.7% of long looks at 9 fps (15.8% at 30 fps), 59% correct line
+  const at = (hz) => [1, 2, 3, 4].map((seed) => benchmark({ seed, ...REAL9, n: 300, reader: { hz, drift: 30, stall: 0.6, checkEvery: 30000 } }));
+  const slow = at(9), fast = at(30), ahead = (rs) => avgOf(rs, (r) => r.aheadOnLongLooks), line = avgOf(slow, (r) => r.tracker.line);
+  assert.ok(ahead(slow) < ahead(fast) + 8, `pointer 2+ words ahead during ${ahead(slow).toFixed(1)}% of long looks at 9 fps, ${ahead(fast).toFixed(1)}% at 30 fps`);
+  assert.ok(line > 70, `correct line ${line.toFixed(1)}% at 9 fps`);
+});
+
+test('ordinary reading at 9 fps keeps the right line (frame rate does not matter)', () => {
+  // before: 84.9% at 9 fps, 88.8% at 30 fps
+  const at = (hz) => avgOf([1, 2, 3, 4].map((seed) => benchmark({ seed, ...REAL9, reader: { hz, drift: 30, checkEvery: 30000 } })), (r) => r.tracker.line);
+  const slow = at(9), fast = at(30);
+  assert.ok(slow > 88 && fast > 88, `correct line ${slow.toFixed(1)}% at 9 fps, ${fast.toFixed(1)}% at 30 fps`);
 });
 
 test("the student's own struggle threshold decides when a long look is struggling (always recorded)", () => {

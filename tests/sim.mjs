@@ -1,5 +1,5 @@
 // Reading + webcam-gaze simulator used by the tests and `node tests/sim.mjs` (prints a benchmark).
-import { GazeSmoother, WordTracker } from '../public/js/gaze/engine.js';
+import { GazeSmoother, WordTracker, GAZE_TRACKER } from '../public/js/gaze/engine.js';
 import { SessionRecorder } from '../public/js/gaze/metrics.js';
 
 export function rng(seed = 1) {
@@ -109,6 +109,8 @@ export function benchmark({ seed = 7, n = 400, noise = 55, wander = 0, bias = { 
   const words = layout(n, r, print);
   const samples = simulate(words, r, { noise, wander, bias, ...reader, startFix: startOffset ? 1000 : 0 });
   const lineOf = (i) => words[i].y;
+  const lineNo = []; // line number of each word (for stray-jump counting)
+  words.forEach((w, i) => lineNo.push(i && w.y > words[i - 1].y + 1 ? lineNo[i - 1] + 1 : i ? lineNo[i - 1] : 0));
   const paraOf = []; // paragraph index of each word (a clearly larger line gap starts a paragraph)
   words.forEach((w, i) => paraOf.push(i && w.y - words[i - 1].y > 1.3 * (w.h / 0.62) ? paraOf[i - 1] + 1 : i ? paraOf[i - 1] : 0));
   const sm = new GazeSmoother(smoother);
@@ -123,7 +125,7 @@ export function benchmark({ seed = 7, n = 400, noise = 55, wander = 0, bias = { 
   if (calibrated) tr.offset = { x: -bias.x + gauss(r) * 8, y: -bias.y + gauss(r) * 8 };
   const acc = { raw: [0, 0, 0], smooth: [0, 0, 0], tracker: [0, 0, 0] };
   let jumpT = -1e9, relock = [], locked = true, okRun = 0, afterJ = [0, 0, 0], pRelock = [], pLocked = true, pRun = 0;
-  let n2 = 0, last = 0, warmWord = 0;
+  let n2 = 0, last = 0, warmWord = 0, prevIdx = -1, stray = 0, longN = 0, ahead = 0;
   const warm = [];
   for (const s of samples) {
     const top = Math.floor((words[s.word].y - 100) / 300) * 300 + 100 - 150; // page scrolls in 300px steps
@@ -136,16 +138,22 @@ export function benchmark({ seed = 7, n = 400, noise = 55, wander = 0, bias = { 
       tr.anchor(warmWord); warm.length = 0;
     }
     const [lo, hi] = tr.range(top, top + 620);
-    const res = tr.update(f.x, f.y, s.t - last, lo, hi, top);
+    const res = tr.update(f.x, f.y, s.t - last || 33, lo, hi, top); // first sample: one frame, like the reader
     last = s.t;
     rec?.sample(s.t, res.onText ? res.index : -1, res.onText ? 'on' : 'off');
-    if (s.jumped) { jumpT = s.t; locked = false; okRun = 0; pLocked = false; pRun = 0; }
+    // stray jump: the pointer hops 2+ lines and lands 2+ lines away from where the eyes are ("flies around")
+    if (res.index >= 0 && prevIdx >= 0 && Math.abs(lineNo[res.index] - lineNo[prevIdx]) >= 2 && Math.abs(lineNo[res.index] - lineNo[s.word]) >= 2) stray++;
+    prevIdx = res.index;
+    if (s.jumped) { jumpT = s.t; locked = false; okRun = -1; pLocked = false; pRun = -1; }
+    // re-locked = the pointer reached the right line (paragraph) and stayed there 150 ms (time-based, so fair at any frame rate)
     const lineOk = res.index >= 0 && lineOf(res.index) === lineOf(s.word);
-    if (!locked) { okRun = lineOk ? okRun + 1 : 0; if (okRun >= 5) { locked = true; relock.push(s.t - jumpT); } else if (s.t - jumpT > 5000) { locked = true; relock.push(5000); } }
+    if (!locked) { okRun = !lineOk ? -1 : okRun < 0 ? s.t : okRun; if (okRun >= 0 && s.t - okRun >= 150) { locked = true; relock.push(okRun - jumpT); } else if (s.t - jumpT > 5000) { locked = true; relock.push(5000); } }
     const paraOk = res.index >= 0 && paraOf[res.index] === paraOf[s.word];
-    if (!pLocked) { pRun = paraOk ? pRun + 1 : 0; if (pRun >= 5) { pLocked = true; pRelock.push(s.t - jumpT); } else if (s.t - jumpT > 5000) { pLocked = true; pRelock.push(5000); } }
+    if (!pLocked) { pRun = !paraOk ? -1 : pRun < 0 ? s.t : pRun; if (pRun >= 0 && s.t - pRun >= 150) { pLocked = true; pRelock.push(pRun - jumpT); } else if (s.t - jumpT > 5000) { pLocked = true; pRelock.push(5000); } }
     if (s.t - jumpT < 3000) { afterJ[0]++; if (lineOk) afterJ[1]++; if (paraOk) afterJ[2]++; }
     if (s.since < 150) continue;
+    // long look (> 0.6 s on one word): the pointer should wait there, not run on ahead
+    if (s.since > 600) { longN++; if (res.index >= s.word + 2) ahead++; }
     n2++;
     const pairs = only ? [['tracker', res.index]] : [['raw', nearest(words, s.gx, s.gy, lo, hi)], ['smooth', nearest(words, f.x, f.y, lo, hi)], ['tracker', res.index]];
     for (const [k, idx] of pairs) {
@@ -156,6 +164,8 @@ export function benchmark({ seed = 7, n = 400, noise = 55, wander = 0, bias = { 
   }
   const pct = (v) => Math.round((v / n2) * 1000) / 10;
   const out = Object.fromEntries(Object.entries(acc).map(([k, [w, l, p]]) => [k, { word: pct(w), line: pct(l), para: pct(p) }]));
+  out.strayPerMin = Math.round((stray / (last / 60000)) * 10) / 10;
+  if (longN) out.aheadOnLongLooks = Math.round((ahead / longN) * 1000) / 10; // % of long-look time the pointer is 2+ words ahead
   if (samples.checks) out.checksPerMin = Math.round((samples.checks / (last / 60000)) * 10) / 10;
   if (relock.length) out.jumps ={ count: relock.length, relockMs: Math.round(relock.reduce((a, b) => a + b, 0) / relock.length), lineAfter3s: Math.round((afterJ[1] / afterJ[0]) * 1000) / 10,
     paraRelockMs: Math.round(pRelock.reduce((a, b) => a + b, 0) / pRelock.length), paraAfter3s: Math.round((afterJ[2] / afterJ[0]) * 1000) / 10 };
@@ -178,7 +188,9 @@ export function benchmark({ seed = 7, n = 400, noise = 55, wander = 0, bias = { 
 }
 
 if (process.argv[1]?.endsWith('sim.mjs')) {
-  const GAZE = { sigYMul: 4, startOffset: true, tracker: { adapt: true, adaptRate: 0.4, adaptRateX: 0.3, adaptGate: 2.5, sweep: 0.15, pMove: 0.15, jump: true } };
+  const GAZE = { sigYMul: 4, startOffset: true, tracker: GAZE_TRACKER };
+  // REAL9: the camera of the latest logged session (~9 fps, ~50 px jitter, ~60 px slowly changing error), eye-tracking line height 2.6
+  const REAL9 = { noise: 50, wander: 60, bias: { x: 10, y: 20 }, print: { pitch: 68, para: 44 } };
   for (const cfg of [
     { label: 'idealised white noise 55px                    ', noise: 55 },
     { label: 'real-webcam-like, good calibration (~90px)    ', noise: 30, wander: 65 },
@@ -186,6 +198,8 @@ if (process.argv[1]?.endsWith('sim.mjs')) {
     { label: 'good calib + jumps between paragraphs        ', noise: 20, wander: 35, bias: { x: -20, y: 10 }, reader: { drift: 30, jumpEvery: 50 }, print: { para: 44 } },
     { label: 'fast drift (120px/min), no accuracy checks   ', noise: 25, wander: 50, bias: { x: 10, y: 55 }, reader: { drift: 120 }, squeeze: 0.85, print: { para: 50 } },
     { label: 'fast drift + paragraph accuracy checks (30 s)', noise: 25, wander: 50, bias: { x: 10, y: 55 }, reader: { drift: 120, checkEvery: 30000 }, squeeze: 0.85, print: { para: 50 } },
+    { label: 'real 9 fps camera, reading                   ', ...REAL9, reader: { hz: 9, drift: 30, checkEvery: 30000 } },
+    { label: 'real 9 fps camera + jumps between paragraphs ', ...REAL9, reader: { hz: 9, drift: 30, checkEvery: 30000, jumpEvery: 40, jumpRange: [1.5, 8], jumpToPara: true } },
   ]) {
     const avg = (o, f) => { const r = [1, 2, 3, 4].map((seed) => benchmark({ ...cfg, seed, n: 300, ...o })); return (r.reduce((s, x) => s + x.tracker[f], 0) / r.length).toFixed(1).padStart(5); };
     const raw = [1, 2, 3, 4].map((seed) => benchmark({ ...cfg, seed, n: 300 }).raw);
@@ -193,7 +207,7 @@ if (process.argv[1]?.endsWith('sim.mjs')) {
     const jr = cfg.reader?.jumpEvery ? [1, 2, 3, 4].map((seed) => benchmark({ ...cfg, seed, n: 300, ...GAZE }).jumps) : null;
     console.log(`${cfg.label} word: raw ${rawAvg('word')}%  basic ${avg({}, 'word')}%  reading-mode ${avg(GAZE, 'word')}%   ` +
       `line: raw ${rawAvg('line')}%  basic ${avg({}, 'line')}%  reading-mode ${avg(GAZE, 'line')}%` +
-      (jr ? `   | after a jump: re-locks in ${Math.round(jr.reduce((a, j) => a + j.relockMs, 0) / jr.length)} ms` : ''));
+      (jr ? `   | after a jump: line in ${Math.round(jr.reduce((a, j) => a + j.relockMs, 0) / jr.length)} ms, paragraph in ${Math.round(jr.reduce((a, j) => a + j.paraRelockMs, 0) / jr.length)} ms` : ''));
   }
   // Does the behaviour analysis stay honest on realistic noise? (true vs measured, false alarms)
   const m = (reader, n) => { const a = {}; for (const seed of [1, 2, 3]) { const x = benchmark({ seed, noise: 40, wander: 100, metrics: true, n, reader }).metrics; for (const k in x) a[k] = (a[k] || 0) + x[k]; } return a; };
